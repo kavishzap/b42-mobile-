@@ -127,6 +127,8 @@ class PosController extends ChangeNotifier {
   List<PastSale> recent = [];
   List<ServiceOrder> serviceOrders = [];
   String? ordersError;
+  StreamSubscription<void>? _kitchenWatch;
+  Timer? _kitchenRefresh;
   String? updatingOrderId;
   List<PastSale> todaySales = [];
   String? dashboardError;
@@ -258,6 +260,7 @@ class PosController extends ChangeNotifier {
     employeeId = '';
     employeeName = '';
     employeeEmail = '';
+    _stopKitchenWatch();
     cart = [];
     completed = null;
     poster.reset();
@@ -382,6 +385,27 @@ class PosController extends ChangeNotifier {
     _notify();
   }
 
+  void _watchKitchen() {
+    if (_kitchenWatch != null) return;
+    _kitchenWatch = api.watchServiceOrders().listen((_) => _scheduleKitchenRefresh());
+  }
+
+  void _scheduleKitchenRefresh() {
+    _kitchenRefresh?.cancel();
+    _kitchenRefresh = Timer(const Duration(milliseconds: 400), () {
+      if (_disposed || !signedIn || navIndex != 2) return;
+      unawaited(refreshOrders());
+    });
+  }
+
+  void _stopKitchenWatch() {
+    _kitchenRefresh?.cancel();
+    _kitchenRefresh = null;
+    final watch = _kitchenWatch;
+    _kitchenWatch = null;
+    watch?.cancel();
+  }
+
   Future<void> changeOrderStatus(String id, String status) async {
     if (!orderStatuses.contains(status)) return;
     updatingOrderId = id;
@@ -477,6 +501,7 @@ class PosController extends ChangeNotifier {
   void setNav(int index) {
     navIndex = index;
     _notify();
+    if (index != 2) _stopKitchenWatch();
     if (index == 0) {
       unawaited(refreshDashboard());
     } else if (index == 1) {
@@ -484,6 +509,7 @@ class PosController extends ChangeNotifier {
       unawaited(refreshMenu());
       unawaited(refreshFloor());
     } else if (index == 2) {
+      _watchKitchen();
       unawaited(refreshOrders());
     } else if (index == 3 || index == 4) {
       unawaited(refreshCompany());
@@ -1169,6 +1195,7 @@ class PosController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopKitchenWatch();
     super.dispose();
   }
 }

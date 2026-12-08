@@ -98,19 +98,39 @@ class DashboardScreen extends StatelessWidget {
   }
 
   Widget _action({required String label, required IconData icon, required Color color, required VoidCallback? onPressed}) {
-    return FilledButton.icon(
-      style: FilledButton.styleFrom(
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-        disabledBackgroundColor: color.withValues(alpha: 0.45),
-        disabledForegroundColor: Colors.white,
-        textStyle: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-        iconSize: 32,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onPressed: onPressed,
-      icon: Icon(icon),
-      label: Text(label),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 240;
+        final style = TextStyle(fontSize: stacked ? 15 : 22, fontWeight: FontWeight.w700);
+        return FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: color,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: color.withValues(alpha: 0.45),
+            disabledForegroundColor: Colors.white,
+            padding: EdgeInsets.symmetric(horizontal: stacked ? 8 : 16, vertical: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: onPressed,
+          child: stacked
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 28),
+                    const SizedBox(height: 8),
+                    Text(label, textAlign: TextAlign.center, style: style),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 32),
+                    const SizedBox(width: 10),
+                    Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: style)),
+                  ],
+                ),
+        );
+      },
     );
   }
 
@@ -127,7 +147,11 @@ class DashboardScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(value, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: colors.text, height: 1.15)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: colors.text, height: 1.15)),
+          ),
         ],
       ),
     );

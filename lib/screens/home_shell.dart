@@ -60,7 +60,7 @@ class _HomeShellState extends State<HomeShell> {
       body: SafeArea(
         child: Row(
           children: [
-            if (wide) _rail(index, colors),
+            if (wide) _rail(index),
             Expanded(
               child: Column(
                 children: [
@@ -88,44 +88,32 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _rail(int index, PosColors colors) {
+  Widget _rail(int index) {
     const items = [
-      (Icons.space_dashboard_outlined, Icons.space_dashboard, 'Dashboard'),
-      (Icons.point_of_sale_outlined, Icons.point_of_sale, 'New order'),
-      (Icons.list_alt_outlined, Icons.list_alt, 'Orders'),
-      (Icons.receipt_long_outlined, Icons.receipt_long, 'Compile bill'),
-      (Icons.settings_outlined, Icons.settings, 'Settings'),
+      (Icons.space_dashboard_outlined, Icons.space_dashboard, 'Dashboard', Color(0xff3d9eff)),
+      (Icons.point_of_sale_outlined, Icons.point_of_sale, 'New order', Color(0xff2ee6a6)),
+      (Icons.list_alt_outlined, Icons.list_alt, 'Orders', Color(0xffc4b5fd)),
+      (Icons.receipt_long_outlined, Icons.receipt_long, 'Compile bill', Color(0xff9aa3b5)),
+      (Icons.settings_outlined, Icons.settings, 'Settings', Color(0xffc084fc)),
     ];
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.card,
-        border: Border(right: BorderSide(color: colors.border)),
-      ),
+    return ColoredBox(
+      color: const Color(0xff14161c),
       child: SizedBox(
-        width: 108,
-        child: Column(
+        width: 76,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 18),
           children: [
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.asset('assets/branding/l360_icon.png', width: 44, height: 44, fit: BoxFit.cover),
-            ),
-            const SizedBox(height: 18),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  for (var i = 0; i < items.length; i++)
-                    _railItem(
-                      colors: colors,
-                      selected: index == i,
-                      icon: index == i ? items[i].$2 : items[i].$1,
-                      label: items[i].$3,
-                      onTap: () => widget.controller.setNav(i),
-                    ),
-                ],
+            for (var i = 0; i < items.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _railItem(
+                  selected: index == i,
+                  icon: index == i ? items[i].$2 : items[i].$1,
+                  label: items[i].$3,
+                  color: items[i].$4,
+                  onTap: () => widget.controller.setNav(i),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -133,39 +121,29 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _railItem({
-    required PosColors colors,
     required bool selected,
     required IconData icon,
     required String label,
+    required Color color,
     required VoidCallback onTap,
   }) {
-    final color = selected ? colors.primary : colors.muted;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      child: Material(
-        color: selected ? colors.primary.withValues(alpha: 0.12) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+    return Tooltip(
+      message: label,
+      child: Center(
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: SizedBox(
-            width: double.infinity,
-            height: 72,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: color, size: 24),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600, height: 1.1),
-                ),
-              ],
-            ),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xff2a2e38) : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
           ),
+          child: Icon(icon, color: color, size: 26),
+        ),
         ),
       ),
     );

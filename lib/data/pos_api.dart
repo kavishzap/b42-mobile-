@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/pricing.dart';
@@ -347,6 +349,9 @@ abstract class PosApi implements SaleGateway {
   Future<PlacedOrder> placeTableOrder(TableOrderDraft draft);
   Future<String> nextOrderNumber(DateTime when);
   Future<List<ServiceOrder>> fetchServiceOrders();
+
+  /// Emits when an order or its dishes change on another device.
+  Stream<void> watchServiceOrders();
   Future<List<ServiceOrder>> fetchTodayBillOrders(DateTime when);
   Future<List<ServiceOrder>> searchBillOrders({required String by, required String query});
   Future<void> updateOrderStatus({required String id, required String status});
@@ -490,6 +495,38 @@ class SupabasePosApi implements PosApi {
     final prefix = 'ORD-${orderDateKey(when)}-';
     final rows = await client.from('orders').select('id').like('order_number', '$prefix%');
     return orderNumberFor(when, (rows as List).length + 1);
+  }
+
+  @override
+  Stream<void> watchServiceOrders() {
+    late StreamController<void> changes;
+    final channel = client.channel('kitchen-orders');
+    void notify() {
+      if (!changes.isClosed) changes.add(null);
+    }
+
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'orders',
+          callback: (_) => notify(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'order_items',
+          callback: (_) => notify(),
+        );
+    changes = StreamController<void>.broadcast(
+      onListen: () {
+        channel.subscribe();
+      },
+      onCancel: () {
+        client.removeChannel(channel);
+      },
+    );
+    return changes.stream;
   }
 
   @override

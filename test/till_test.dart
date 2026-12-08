@@ -428,6 +428,9 @@ class _Api implements PosApi {
   Future<List<ServiceOrder>> fetchServiceOrders() async => const [];
 
   @override
+  Stream<void> watchServiceOrders() => const Stream.empty();
+
+  @override
   Future<List<ServiceOrder>> fetchTodayBillOrders(DateTime when) async => const [];
 
   @override

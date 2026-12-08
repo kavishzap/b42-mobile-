@@ -135,13 +135,29 @@ class _BillScreenState extends State<BillScreen> {
     final priced = _price(picked);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(flex: 5, child: _searchPane(colors)),
-          const SizedBox(width: 12),
-          Expanded(flex: 4, child: _billPane(picked, priced)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final search = _searchPane(colors);
+          final bill = _billPane(picked, priced);
+          if (constraints.maxWidth < 700) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 3, child: search),
+                const SizedBox(height: 12),
+                Expanded(flex: 2, child: bill),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 5, child: search),
+              const SizedBox(width: 12),
+              Expanded(flex: 4, child: bill),
+            ],
+          );
+        },
       ),
     );
   }

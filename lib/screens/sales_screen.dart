@@ -172,12 +172,25 @@ class _SalesScreenState extends State<SalesScreen> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
+                    final split = constraints.maxWidth >= 700;
+                    final menu = _menu(colors, products, split ? constraints.maxWidth * 5 / 8 : constraints.maxWidth);
+                    final order = _cart();
+                    if (!split) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 3, child: menu),
+                          const SizedBox(height: 12),
+                          Expanded(flex: 2, child: order),
+                        ],
+                      );
+                    }
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(flex: 5, child: _menu(colors, products, constraints.maxWidth * 5 / 8)),
+                        Expanded(flex: 5, child: menu),
                         const SizedBox(width: 12),
-                        Expanded(flex: 3, child: _cart()),
+                        Expanded(flex: 3, child: order),
                       ],
                     );
                   },

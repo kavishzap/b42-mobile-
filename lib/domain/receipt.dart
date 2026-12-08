@@ -89,6 +89,8 @@ class _Encoder {
 
   void bold(bool on) => bytes.addAll([0x1B, 0x45, on ? 1 : 0]);
 
+  void charSize(int value) => bytes.addAll([0x1D, 0x21, value]);
+
   void text(String value) {
     final wrapped = wrapText(value, columns);
     if (wrapped.isEmpty) {
@@ -141,7 +143,7 @@ List<int> _encode(String line) {
 
 String _itemLabel(ReceiptLineView line) {
   final quantity = line.soldBy == SoldBy.weight ? formatGrams(line.quantity) : formatCount(line.quantity);
-  return '${line.name} x $quantity';
+  return '$quantity X ${line.name}';
 }
 
 void _writeShop(_Encoder encoder, CompanyInfo company) {
@@ -153,10 +155,34 @@ void _writeShop(_Encoder encoder, CompanyInfo company) {
   encoder.bold(true);
   encoder.text(company.displayName);
   encoder.bold(false);
+  final legal = company.legalName.trim();
+  if (legal.isNotEmpty && legal.toLowerCase() != company.displayName.toLowerCase()) encoder.text(legal);
+  if (company.addressLine.isNotEmpty) encoder.text(company.addressLine);
+  if (company.phone.trim().isNotEmpty) encoder.text(company.phone.trim());
+  if (company.email.trim().isNotEmpty) encoder.text(company.email.trim());
+  if (company.website.trim().isNotEmpty) encoder.text(company.website.trim());
+  final vatNumber = company.printedVatNumber;
+  if (vatNumber != null) encoder.text('VAT $vatNumber');
+  final tan = company.tan.trim();
+  if (tan.isNotEmpty) encoder.text('TAN $tan');
+}
+
+void _writeBillShop(_Encoder encoder, CompanyInfo company) {
+  encoder.alignCenter();
+  if (company.logoBytes.isNotEmpty) {
+    encoder.bytes.addAll(company.logoBytes);
+    encoder.bytes.add(0x0A);
+  }
+  encoder.bold(true);
+  final legal = company.legalName.trim();
+  encoder.text(legal.isNotEmpty ? legal : company.displayName);
+  encoder.bold(false);
   if (company.addressLine.isNotEmpty) encoder.text(company.addressLine);
   if (company.phone.trim().isNotEmpty) encoder.text(company.phone.trim());
   final vatNumber = company.printedVatNumber;
   if (vatNumber != null) encoder.text('VAT $vatNumber');
+  final tan = company.tan.trim();
+  if (tan.isNotEmpty) encoder.text('TAN $tan');
 }
 
 void _writeLines(_Encoder encoder, List<ReceiptLineView> lines) {
@@ -235,6 +261,7 @@ BuiltReceipt buildSaleReceipt({
   required String reference,
   required String footer,
   required int columns,
+  String notes = '',
 }) {
   if (!number.startsWith('INV-')) {
     throw ArgumentError('A receipt needs an INV- number.');
@@ -251,6 +278,11 @@ BuiltReceipt buildSaleReceipt({
   encoder.rule();
   _writeTotals(encoder, presentation: presentation, net: net, vat: vat, total: total);
   _writePayment(encoder, paymentLabel: paymentLabel, total: total, tendered: tendered, change: change, reference: reference);
+  final note = notes.trim();
+  if (note.isNotEmpty) {
+    encoder.text('Notes');
+    encoder.text(note);
+  }
   _writeFooter(encoder, footer);
   encoder.feed(3);
   encoder.cut();
@@ -261,6 +293,7 @@ BuiltReceipt buildTestReceipt({
   required CompanyInfo company,
   required String footer,
   required int columns,
+  String heading = 'TEST PRINT',
 }) {
   final sample = priceLine(soldBy: SoldBy.piece, typedQuantity: 1, sellingPrice: 10, company: company);
   final quote = CartQuote(
@@ -274,7 +307,7 @@ BuiltReceipt buildTestReceipt({
   _writeShop(encoder, company);
   final brn = company.brn.trim();
   if (brn.isNotEmpty) encoder.text('BR $brn');
-  encoder.text('TEST PRINT');
+  encoder.text(heading);
   encoder.alignLeft();
   encoder.rule();
   _writeLines(encoder, [
@@ -289,6 +322,94 @@ BuiltReceipt buildTestReceipt({
   encoder.rule();
   _writeTotals(encoder, presentation: quote.presentation, net: quote.net, vat: quote.vat, total: quote.due);
   _writeFooter(encoder, footer);
+  encoder.feed(3);
+  encoder.cut();
+  return BuiltReceipt(lines: encoder.lines, bytes: encoder.bytes);
+}
+
+BuiltReceipt buildBillReceipt({
+  required CompanyInfo company,
+  required DateTime when,
+  required List<ReceiptLineView> lines,
+  required List<String> details,
+  required VatPresentation presentation,
+  required double net,
+  required double vat,
+  required double total,
+  required String paymentLabel,
+  required double? tendered,
+  required double? change,
+  required String reference,
+  required String footer,
+  required int columns,
+  String heading = 'BILL',
+}) {
+  final encoder = _Encoder(columns)..start();
+  _writeBillShop(encoder, company);
+  final brn = company.brn.trim();
+  if (brn.isNotEmpty) encoder.text('BR $brn');
+  encoder.bold(true);
+  encoder.text(heading);
+  encoder.bold(false);
+  encoder.text(formatWhen(when));
+  encoder.alignLeft();
+  for (final detail in details) {
+    final text = detail.trim();
+    if (text.isNotEmpty) encoder.text(text);
+  }
+  encoder.rule();
+  _writeLines(encoder, lines);
+  encoder.rule();
+  _writeTotals(encoder, presentation: presentation, net: net, vat: vat, total: total);
+  _writePayment(encoder, paymentLabel: paymentLabel, total: total, tendered: tendered, change: change, reference: reference);
+  _writeFooter(encoder, footer);
+  encoder.feed(3);
+  encoder.cut();
+  return BuiltReceipt(lines: encoder.lines, bytes: encoder.bytes);
+}
+
+BuiltReceipt buildKitchenTicket({
+  required String number,
+  required DateTime when,
+  required String place,
+  required String customer,
+  required List<CartLine> items,
+  required String notes,
+  required bool added,
+  required int columns,
+  String title = '',
+}) {
+  final encoder = _Encoder(columns)..start();
+  encoder.alignCenter();
+  encoder.charSize(0x11);
+  encoder.bold(true);
+  final banner = title.trim().isNotEmpty ? title.trim() : (added ? 'ADDED' : 'KITCHEN');
+  encoder.text(banner);
+  encoder.charSize(0x01);
+  encoder.text(number);
+  if (place.trim().isNotEmpty) encoder.text(place.trim());
+  encoder.charSize(0x00);
+  encoder.bold(false);
+  encoder.text(formatWhen(when));
+  if (customer.trim().isNotEmpty) encoder.text(customer.trim());
+  encoder.alignLeft();
+  encoder.rule();
+  encoder.charSize(0x01);
+  encoder.bold(true);
+  for (final line in items) {
+    final quantity = line.soldBy == SoldBy.weight ? formatGrams(line.grams / 1000) : formatCount(line.pieces);
+    encoder.text('$quantity X ${line.name}');
+  }
+  encoder.charSize(0x00);
+  encoder.bold(false);
+  final note = notes.trim();
+  if (note.isNotEmpty) {
+    encoder.rule();
+    encoder.bold(true);
+    encoder.text('NOTES');
+    encoder.bold(false);
+    encoder.text(note);
+  }
   encoder.feed(3);
   encoder.cut();
   return BuiltReceipt(lines: encoder.lines, bytes: encoder.bytes);

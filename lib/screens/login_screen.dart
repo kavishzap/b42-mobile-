@@ -86,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               Image.asset('assets/branding/lokal360_logo.png', height: 96, fit: BoxFit.contain),
               const SizedBox(height: 20),
-              Text('Sign in with your back office account.', textAlign: TextAlign.center, style: TextStyle(color: colors.muted, fontSize: 18)),
+              Text('Sign in with your employee email and password.', textAlign: TextAlign.center, style: TextStyle(color: colors.muted, fontSize: 18)),
             ],
           ),
         ),
@@ -109,7 +109,7 @@ class _LoginScreenState extends State<LoginScreen> {
             Text('Lokal360 POS', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: colors.text)),
             if (showLogo) ...[
               const SizedBox(height: 8),
-              Text('Sign in with your back office account.', style: TextStyle(color: colors.muted, fontSize: 16)),
+              Text('Sign in with your employee email and password.', style: TextStyle(color: colors.muted, fontSize: 16)),
             ],
             const SizedBox(height: 28),
             TextField(

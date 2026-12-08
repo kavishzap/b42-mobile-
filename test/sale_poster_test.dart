@@ -20,12 +20,13 @@ void main() {
     expect(gateway.invoices.single['customer_name'], 'Cash sale');
     expect(gateway.invoices.single['customer_phone'], '');
     expect(gateway.invoices.single['bill_to'], '');
-    expect(gateway.invoices.single['notes'], '');
+    expect(gateway.invoices.single['notes'], 'No chilli');
     expect(gateway.invoices.single['journal_entry_id'], isNull);
     expect(gateway.lines.single['quantity'], 0.45);
     expect(gateway.lines.single['unit_price'], 280);
     expect(gateway.lines.single['vat_rate'], 0);
-    expect(gateway.lines.single['product_id'], 'lamb');
+    expect(gateway.lines.single['menu_item_id'], 'lamb');
+    expect(gateway.lines.single['product_id'], isNull);
     expect(gateway.payments.single['method'], 'bank');
     expect(gateway.payments.single['reference'], 'AUTH1');
     expect(gateway.payments.single['amount'], 126);
@@ -48,6 +49,7 @@ SaleDraft _draft({required String method, required String reference}) {
     method: method,
     reference: reference,
     paidAmount: 126,
+    notes: 'No chilli',
     lines: const [
       SaleLineDraft(productId: 'lamb', description: 'Lamb', quantity: 0.45, unitPrice: 280, vatRate: 0),
     ],

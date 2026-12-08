@@ -1,3 +1,3 @@
 /// Publishable Supabase client settings shared with the Lokal360 back office.
-const String supabaseUrl = 'https://cgiuixgihpwwoxwigqfr.supabase.co';
-const String supabaseAnonKey = 'sb_publishable_taoghV_Yi4sgQSNKdyQKCQ_Qlltidm1';
+const String supabaseUrl = 'https://vgllsimhftahralufhrl.supabase.co';
+const String supabaseAnonKey = 'sb_publishable_AmhNdFre_SaEOAdCVkua1Q_85L8AXeg';

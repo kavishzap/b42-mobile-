@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/settings.dart';
@@ -18,7 +20,9 @@ class SettingsStore {
   static const drawerOnCashKey = 'open_drawer_on_cash';
   static const drawerPinKey = 'drawer_pin';
   static const scannerKey = 'scanner_enabled';
+  static const lateBeepKey = 'late_beep';
   static const unknownBarcodeKey = 'last_unknown_barcode';
+  static const printersKey = 'printers';
 
   Future<PosSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -38,7 +42,9 @@ class SettingsStore {
       openDrawerOnCash: prefs.getBool(drawerOnCashKey) ?? true,
       drawerPin: prefs.getInt(drawerPinKey) == 5 ? 5 : 2,
       scannerEnabled: prefs.getBool(scannerKey) ?? true,
+      lateBeep: prefs.getBool(lateBeepKey) ?? true,
       lastUnknownBarcode: prefs.getString(unknownBarcodeKey) ?? '',
+      printers: _printers(prefs.getString(printersKey)),
     );
   }
 
@@ -59,7 +65,28 @@ class SettingsStore {
     await prefs.setBool(drawerOnCashKey, settings.openDrawerOnCash);
     await prefs.setInt(drawerPinKey, settings.drawerPin == 5 ? 5 : 2);
     await prefs.setBool(scannerKey, settings.scannerEnabled);
+    await prefs.setBool(lateBeepKey, settings.lateBeep);
     await prefs.setString(unknownBarcodeKey, settings.lastUnknownBarcode);
+    await prefs.setString(printersKey, jsonEncode([for (final printer in settings.printers) printer.toJson()]));
+  }
+
+  List<TillPrinter> _printers(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final printers = <TillPrinter>[];
+      for (final item in decoded) {
+        final printer = TillPrinter.fromJson(item);
+        if (printer == null) continue;
+        if (printers.any((current) => current.role == printer.role)) continue;
+        printers.add(printer);
+        if (printers.length == 2) break;
+      }
+      return printers;
+    } catch (_) {
+      return const [];
+    }
   }
 
   PosThemeChoice _theme(String? value) {

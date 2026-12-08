@@ -13,8 +13,7 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = colorsOf(context);
-    final wide = MediaQuery.sizeOf(context).width >= 1100;
-    final printer = controller.printerConnected ? 'Connected' : 'Not connected';
+    final orders = controller.ordersToday;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       child: Column(
@@ -27,15 +26,69 @@ class DashboardScreen extends StatelessWidget {
                 child: Text(controller.dashboardError!, style: const TextStyle(color: Color(0xffdc2626))),
               ),
             ),
-          _stats(colors, printer),
-          const SizedBox(height: 16),
-          Expanded(
+          IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 3, child: _recent(colors)),
-                const SizedBox(width: 16),
-                SizedBox(width: wide ? 280 : 220, child: _actions(context)),
+                Expanded(child: _stat(colors, icon: Icons.payments_outlined, label: 'Today’s sales', value: formatRs(controller.todayTotal))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _stat(
+                    colors,
+                    icon: Icons.receipt_long,
+                    label: 'Orders today',
+                    value: '$orders ${orders == 1 ? 'order' : 'orders'}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _action(label: 'New order', icon: Icons.point_of_sale, color: colors.primary, onPressed: controller.openNewSale)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _action(
+                          label: 'Open Drawer',
+                          icon: Icons.account_balance_wallet,
+                          color: const Color(0xff059669),
+                          onPressed: controller.printerBusy ? null : controller.openDrawer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _action(
+                          label: 'Compile bill',
+                          icon: Icons.receipt_long,
+                          color: const Color(0xffd97706),
+                          onPressed: () => controller.setNav(3),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _action(
+                          label: 'Coming soon',
+                          icon: Icons.lock_outline,
+                          color: colors.muted,
+                          onPressed: null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -44,108 +97,21 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _stats(PosColors colors, String printer) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _stat(colors, icon: Icons.receipt_long, label: 'Today’s sales', value: formatRs(controller.todayTotal)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _stat(colors, icon: Icons.print, label: 'Printer', value: '$printer · ${controller.settings.paper.label} paper'),
-          ),
-        ],
+  Widget _action({required String label, required IconData icon, required Color color, required VoidCallback? onPressed}) {
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: color.withValues(alpha: 0.45),
+        disabledForegroundColor: Colors.white,
+        textStyle: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        iconSize: 32,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label),
     );
-  }
-
-  Widget _actions(BuildContext context) {
-    final colors = colorsOf(context);
-    final labelStyle = const TextStyle(fontSize: 20, fontWeight: FontWeight.w700);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: colors.primary,
-              foregroundColor: Colors.white,
-              textStyle: labelStyle,
-              iconSize: 32,
-            ),
-            onPressed: controller.openNewSale,
-            icon: const Icon(Icons.point_of_sale),
-            label: const Text('New sale'),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xff059669),
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: const Color(0xff059669).withValues(alpha: 0.4),
-              disabledForegroundColor: Colors.white,
-              textStyle: labelStyle,
-              iconSize: 32,
-            ),
-            onPressed: controller.printerBusy ? null : controller.openDrawer,
-            icon: const Icon(Icons.account_balance_wallet),
-            label: const Text('Open cash drawer'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _recent(PosColors colors) {
-    return PosCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Last sales', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: colors.text)),
-          const SizedBox(height: 8),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async {
-                await controller.refreshDashboard();
-                await controller.refreshPrinter();
-              },
-              child: controller.recent.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [Text('No POS sales yet.', style: TextStyle(color: colors.muted))],
-                    )
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      itemCount: controller.recent.length,
-                      separatorBuilder: (_, _) => Divider(height: 1, color: colors.border),
-                      itemBuilder: (context, index) {
-                        final sale = controller.recent[index];
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                          title: Text(sale.number, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text(_when(sale.createdAt), style: TextStyle(color: colors.muted)),
-                          trailing: Text(formatRs(sale.total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                          onTap: () => controller.reprint(sale),
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _when(DateTime value) {
-    final now = DateTime.now();
-    final local = value.toLocal();
-    final sameDay = local.year == now.year && local.month == now.month && local.day == now.day;
-    return sameDay ? formatClock(local) : formatWhen(local);
   }
 
   Widget _stat(PosColors colors, {required IconData icon, required String label, required String value}) {

@@ -30,6 +30,7 @@ class SaleDraft {
     required this.reference,
     required this.paidAmount,
     required this.lines,
+    this.notes = '',
   });
 
   final String customerName;
@@ -39,6 +40,7 @@ class SaleDraft {
   final String reference;
   final double paidAmount;
   final List<SaleLineDraft> lines;
+  final String notes;
 }
 
 class PostedSale {
@@ -117,7 +119,7 @@ class SalePoster {
           'invoice_date': draft.invoiceDate,
           'due_date': draft.invoiceDate,
           'status': 'paid',
-          'notes': '',
+          'notes': draft.notes.trim(),
           'journal_entry_id': null,
           'created_at': now,
           'updated_at': now,
@@ -144,12 +146,12 @@ class SalePoster {
             'id': lineIds![i],
             'invoice_id': reservedId,
             'description': line.description,
-            'menu_item_id': null,
+            'menu_item_id': line.productId,
             'quantity': line.quantity,
             'unit_price': line.unitPrice,
             'vat_rate': line.vatRate,
           };
-          if (includeProduct) row['product_id'] = line.productId;
+          if (includeProduct) row['product_id'] = null;
           rows.add(row);
         }
         return gateway.insertLines(rows);

@@ -14,6 +14,9 @@ class PrinterException implements Exception {
 }
 
 class EscPosPrinter implements ReceiptPrinter {
+  String? _bluetoothMac;
+  String? _usbKey;
+
   @override
   Future<bool> probe(PosSettings settings) async {
     try {
@@ -75,8 +78,17 @@ class EscPosPrinter implements ReceiptPrinter {
   Future<bool> _probeBluetooth(PosSettings settings) async {
     final mac = settings.printerAddress.trim();
     if (mac.isEmpty) return false;
-    if (await PrintBluetoothThermal.connectionStatus) return true;
-    return PrintBluetoothThermal.connect(macPrinterAddress: mac);
+    final wanted = mac.toLowerCase();
+    final already = _bluetoothMac == wanted && await PrintBluetoothThermal.connectionStatus;
+    if (already) return true;
+    if (await PrintBluetoothThermal.connectionStatus) {
+      await PrintBluetoothThermal.disconnect;
+      _bluetoothMac = null;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    final connected = await PrintBluetoothThermal.connect(macPrinterAddress: mac);
+    _bluetoothMac = connected ? wanted : null;
+    return connected;
   }
 
   Future<void> _sendBluetooth(PosSettings settings, List<int> bytes) async {
@@ -88,7 +100,12 @@ class EscPosPrinter implements ReceiptPrinter {
 
   Future<bool> _probeUsb(PosSettings settings) async {
     if (settings.usbVendorId.trim().isEmpty || settings.usbProductId.trim().isEmpty) return false;
-    return PrinterManager.instance.connect(
+    final key = '${settings.usbVendorId.trim()}:${settings.usbProductId.trim()}';
+    if (_usbKey != null && _usbKey != key) {
+      await PrinterManager.instance.disconnect(type: PrinterType.usb);
+      _usbKey = null;
+    }
+    final connected = await PrinterManager.instance.connect(
       type: PrinterType.usb,
       model: UsbPrinterInput(
         name: settings.printerName,
@@ -96,6 +113,8 @@ class EscPosPrinter implements ReceiptPrinter {
         productId: settings.usbProductId,
       ),
     );
+    if (connected) _usbKey = key;
+    return connected;
   }
 
   Future<void> _sendUsb(PosSettings settings, List<int> bytes) async {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/company_store.dart';
 import '../data/pos_api.dart';
 import '../data/settings_store.dart';
 import '../domain/pricing.dart';
@@ -29,6 +30,7 @@ class CompletedSale {
     required this.vat,
     required this.due,
     required this.presentation,
+    this.notes = '',
   });
 
   final String id;
@@ -45,6 +47,7 @@ class CompletedSale {
   final double vat;
   final double due;
   final VatPresentation presentation;
+  final String notes;
 
   CompletedSale copyWith({String? status}) {
     return CompletedSale(
@@ -62,6 +65,7 @@ class CompletedSale {
       vat: vat,
       due: due,
       presentation: presentation,
+      notes: notes,
     );
   }
 }
@@ -72,13 +76,16 @@ class PosController extends ChangeNotifier {
     required this.api,
     required this.printer,
     PosSettings? settings,
+    CompanyStore? companyStore,
     DateTime Function()? clock,
     String Function()? newId,
   }) : settings = settings ?? PosSettings.defaults,
+       companyStore = companyStore ?? CompanyStore(),
        _clock = clock ?? DateTime.now,
        _newId = newId ?? (() => _uuid.v4());
 
   final SettingsStore settingsStore;
+  final CompanyStore companyStore;
   final PosApi api;
   final ReceiptPrinter printer;
   final DateTime Function() _clock;
@@ -90,24 +97,42 @@ class PosController extends ChangeNotifier {
   bool signedIn = false;
   bool loginBusy = false;
   String? loginError;
+  String employeeId = '';
+  String employeeName = '';
+  String employeeEmail = '';
   CompanyInfo company = CompanyInfo.empty;
   List<Product> products = [];
+  List<Product> menuItems = [];
+  List<DiningZone> zones = [];
+  List<DiningTable> tables = [];
+  Set<String> openTableIds = {};
+  String? selectedZoneId;
+  String? selectedTableId;
   String? catalogError;
+  String? menuError;
+  String? floorError;
   List<CartLine> cart = [];
   String customerName = '';
+  String customerPhone = '';
   PayMethod payMethod = PayMethod.cash;
   String tenderedText = '';
   String cardReference = '';
+  String orderNotes = '';
   CompletedSale? completed;
   bool chargeBusy = false;
   String? saleError;
   int todayCount = 0;
+  int ordersToday = 0;
   double todayTotal = 0;
   List<PastSale> recent = [];
+  List<ServiceOrder> serviceOrders = [];
+  String? ordersError;
+  String? updatingOrderId;
   List<PastSale> todaySales = [];
   String? dashboardError;
   String? todaySalesError;
   bool printerConnected = false;
+  bool kitchenConnected = false;
   bool printerBusy = false;
   int navIndex = 0;
   String? toast;
@@ -117,6 +142,20 @@ class PosController extends ChangeNotifier {
   static final Uuid _uuid = Uuid();
 
   bool get cartLocked => completed != null || poster.invoiceInserted;
+
+  DiningZone? get selectedZone {
+    for (final zone in zones) {
+      if (zone.id == selectedZoneId) return zone;
+    }
+    return null;
+  }
+
+  DiningTable? get selectedTable {
+    for (final table in tables) {
+      if (table.id == selectedTableId) return table;
+    }
+    return null;
+  }
 
   CartQuote? get quote {
     if (cart.isEmpty) return null;
@@ -150,6 +189,8 @@ class PosController extends ChangeNotifier {
     _notify();
     try {
       settings = await settingsStore.load();
+      final cached = await companyStore.load();
+      if (cached != null) company = await _withLogo(cached);
       final session = api.currentSession();
       if (!settings.staySignedIn) {
         if (session != null) await api.signOut();
@@ -174,14 +215,7 @@ class PosController extends ChangeNotifier {
       final session = await api.signIn(email, password);
       settings = settings.copyWith(staySignedIn: stay, savedEmail: stay ? email.trim() : '');
       await settingsStore.save(settings);
-      final allowed = await api.profileExists(session.userId);
-      if (!allowed) {
-        await api.signOut();
-        signedIn = false;
-        loginError = 'This account cannot use the till';
-        return;
-      }
-      await _enter(session);
+      await _enter(session, password: password);
     } on AuthFailure catch (error) {
       signedIn = false;
       loginError = error.invalidCredentials ? 'Invalid email or password.' : error.message;
@@ -194,19 +228,24 @@ class PosController extends ChangeNotifier {
     }
   }
 
-  Future<void> _enter(SessionSnapshot session) async {
-    final allowed = await api.profileExists(session.userId);
-    if (!allowed) {
+  Future<void> _enter(SessionSnapshot session, {String? password}) async {
+    final access = await api.employeeAccess(session.userId, session.email, password: password);
+    if (!access.allowed) {
       await api.signOut();
       signedIn = false;
-      loginError = 'This account cannot use the till';
+      employeeId = '';
+      employeeName = '';
+      employeeEmail = '';
+      loginError = access.badPassword ? 'Invalid email or password.' : 'This employee cannot use the till';
       return;
     }
     signedIn = true;
     loginError = null;
+    employeeId = access.id;
+    employeeName = access.name;
+    employeeEmail = access.email.isEmpty ? session.email : access.email;
     navIndex = 0;
     await _loadShop();
-    unawaited(refreshPrinter());
   }
 
   Future<void> signOut() async {
@@ -216,6 +255,9 @@ class PosController extends ChangeNotifier {
       await settingsStore.save(settings);
     }
     signedIn = false;
+    employeeId = '';
+    employeeName = '';
+    employeeEmail = '';
     cart = [];
     completed = null;
     poster.reset();
@@ -224,22 +266,31 @@ class PosController extends ChangeNotifier {
   }
 
   Future<void> _loadShop() async {
-    try {
-      company = await _withLogo(await api.fetchCompany());
-    } catch (_) {
-      company = CompanyInfo.empty;
-    }
+    await _refreshCompany(keepCached: true);
     await refreshCatalog();
+    await refreshMenu();
+    await refreshFloor();
+    await refreshOrders();
     await refreshDashboard();
   }
 
   Future<void> refreshCompany() async {
+    await _refreshCompany(keepCached: true);
+    _notify();
+  }
+
+  Future<void> _refreshCompany({required bool keepCached}) async {
     try {
-      company = await _withLogo(await api.fetchCompany());
-      _notify();
+      final remote = await api.fetchCompany();
+      if (remote.name.trim().isEmpty && remote.legalName.trim().isEmpty && remote.phone.trim().isEmpty) {
+        if (!keepCached) company = CompanyInfo.empty;
+        return;
+      }
+      company = await _withLogo(remote);
+      await companyStore.save(company);
     } catch (_) {
+      if (!keepCached) company = CompanyInfo.empty;
       catalogError = 'The shop details could not be loaded.';
-      _notify();
     }
   }
 
@@ -249,6 +300,36 @@ class PosController extends ChangeNotifier {
       catalogError = null;
     } catch (_) {
       catalogError = 'The products could not be loaded.';
+    }
+    _notify();
+  }
+
+  Future<void> refreshFloor() async {
+    try {
+      final floor = await api.fetchDiningFloor();
+      zones = floor.zones;
+      tables = floor.tables;
+      openTableIds = floor.openTableIds;
+      floorError = null;
+      if (selectedZoneId != null && zones.every((zone) => zone.id != selectedZoneId)) {
+        selectedZoneId = null;
+        selectedTableId = null;
+      }
+      if (selectedTableId != null && tables.every((table) => table.id != selectedTableId)) {
+        selectedTableId = null;
+      }
+    } catch (_) {
+      floorError = 'The floor could not be loaded.';
+    }
+    _notify();
+  }
+
+  Future<void> refreshMenu() async {
+    try {
+      menuItems = await api.fetchMenuItems();
+      menuError = null;
+    } catch (_) {
+      menuError = 'The menu could not be loaded.';
     }
     _notify();
   }
@@ -282,12 +363,42 @@ class PosController extends ChangeNotifier {
       final data = await api.fetchDashboard(localDate(_clock()));
       todayCount = data.count;
       todayTotal = data.total;
+      ordersToday = data.ordersToday;
       recent = data.recent;
       dashboardError = null;
     } catch (_) {
       dashboardError = 'Today’s sales could not be loaded.';
     }
     _notify();
+  }
+
+  Future<void> refreshOrders() async {
+    try {
+      serviceOrders = await api.fetchServiceOrders();
+      ordersError = null;
+    } catch (_) {
+      ordersError = 'Orders could not be loaded.';
+    }
+    _notify();
+  }
+
+  Future<void> changeOrderStatus(String id, String status) async {
+    if (!orderStatuses.contains(status)) return;
+    updatingOrderId = id;
+    ordersError = null;
+    _notify();
+    try {
+      await api.updateOrderStatus(id: id, status: status);
+      serviceOrders = [for (final order in serviceOrders) order.id == id ? order.copyWith(status: status) : order];
+      unawaited(refreshFloor());
+    } on SaleException catch (error) {
+      ordersError = error.message;
+    } catch (_) {
+      ordersError = 'The status was not changed.';
+    } finally {
+      updatingOrderId = null;
+      _notify();
+    }
   }
 
   Future<void> refreshTodaySales() async {
@@ -313,12 +424,54 @@ class PosController extends ChangeNotifier {
   }
 
   Future<void> refreshPrinter() async {
-    try {
-      printerConnected = await printer.probe(settings);
-    } catch (_) {
-      printerConnected = false;
-    }
+    printerConnected = await _probe(PrinterRole.counter);
+    kitchenConnected = await _probe(PrinterRole.kitchen);
     _notify();
+  }
+
+  Future<bool> _probe(PrinterRole role) async {
+    final target = settings.printerFor(role);
+    if (target == null) {
+      if (role != PrinterRole.counter || settings.printerAddress.trim().isEmpty) return false;
+      try {
+        return await printer.probe(settings);
+      } catch (_) {
+        return false;
+      }
+    }
+    if (!target.isReady) return false;
+    try {
+      return await printer.probe(settings.using(target));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Sends only to the named printer. Never falls back to the other one.
+  Future<String?> _sendTo(PrinterRole role, List<int> bytes) async {
+    final target = settings.printerFor(role);
+    if (target == null || !target.isReady) return 'Add the ${role.label} printer in Settings.';
+    try {
+      await printer.send(settings.using(target), bytes);
+      if (role == PrinterRole.kitchen) {
+        kitchenConnected = true;
+      } else {
+        printerConnected = true;
+      }
+      return null;
+    } catch (_) {
+      if (role == PrinterRole.kitchen) {
+        kitchenConnected = false;
+      } else {
+        printerConnected = false;
+      }
+      return 'The ${role.label} printer did not print.';
+    }
+  }
+
+  Future<void> _sendReceipt(List<int> bytes) async {
+    final counter = settings.printerFor(PrinterRole.counter);
+    await printer.send(counter == null ? settings : settings.using(counter), bytes);
   }
 
   void setNav(int index) {
@@ -326,15 +479,13 @@ class PosController extends ChangeNotifier {
     _notify();
     if (index == 0) {
       unawaited(refreshDashboard());
-      unawaited(refreshPrinter());
     } else if (index == 1) {
       unawaited(refreshCompany());
-      unawaited(refreshCatalog());
+      unawaited(refreshMenu());
+      unawaited(refreshFloor());
     } else if (index == 2) {
-      unawaited(refreshTodaySales());
-    } else if (index == 3) {
-      unawaited(refreshCatalog());
-    } else if (index == 4) {
+      unawaited(refreshOrders());
+    } else if (index == 3 || index == 4) {
       unawaited(refreshCompany());
     }
   }
@@ -348,9 +499,13 @@ class PosController extends ChangeNotifier {
     completed = null;
     cart = [];
     customerName = '';
+    customerPhone = '';
     tenderedText = '';
     cardReference = '';
+    orderNotes = '';
     saleError = null;
+    selectedZoneId = null;
+    selectedTableId = null;
     payMethod = PayMethod.cash;
     cartRevision += 1;
     if (!poster.invoiceInserted) {
@@ -359,10 +514,16 @@ class PosController extends ChangeNotifier {
     navIndex = 1;
     _notify();
     unawaited(refreshCompany());
+    unawaited(refreshMenu());
   }
 
   void setCustomer(String value) {
     customerName = value;
+    _notify();
+  }
+
+  void setCustomerPhone(String value) {
+    customerPhone = value;
     _notify();
   }
 
@@ -379,6 +540,144 @@ class PosController extends ChangeNotifier {
   void setCardReference(String value) {
     cardReference = value;
     _notify();
+  }
+
+  void setOrderNotes(String value) {
+    orderNotes = value;
+    _notify();
+  }
+
+  void selectZone(String id) {
+    selectedZoneId = id;
+    selectedTableId = null;
+    saleError = null;
+    _notify();
+  }
+
+  void selectTable(String id) {
+    selectedTableId = id;
+    cart = [];
+    orderNotes = '';
+    customerName = '';
+    customerPhone = '';
+    saleError = null;
+    cartRevision += 1;
+    _notify();
+    unawaited(refreshMenu());
+  }
+
+  void clearZone() {
+    selectedZoneId = null;
+    selectedTableId = null;
+    cart = [];
+    orderNotes = '';
+    customerName = '';
+    customerPhone = '';
+    saleError = null;
+    cartRevision += 1;
+    _notify();
+  }
+
+  void clearTable() {
+    selectedTableId = null;
+    cart = [];
+    orderNotes = '';
+    customerName = '';
+    customerPhone = '';
+    saleError = null;
+    cartRevision += 1;
+    _notify();
+  }
+
+  Future<void> placeOrder() async {
+    if (chargeBusy) return;
+    final zone = selectedZone;
+    final table = selectedTable;
+    if (zone == null || table == null) {
+      saleError = 'Choose a zone and a table first.';
+      _notify();
+      return;
+    }
+    final guestName = customerName.trim();
+    final guestPhone = customerPhone.trim();
+    if (!openTableIds.contains(table.id) && guestName.isEmpty && guestPhone.isEmpty) {
+      saleError = 'Enter a customer name or mobile number.';
+      _notify();
+      return;
+    }
+    if (cart.isEmpty) {
+      saleError = 'Add a dish first.';
+      _notify();
+      return;
+    }
+    if (cart.any((line) => line.categoryId.isEmpty)) {
+      saleError = 'A dish is missing its category.';
+      _notify();
+      return;
+    }
+    if (cart.any((line) => line.soldBy == SoldBy.weight && line.grams <= 0)) {
+      saleError = 'Enter the weight in grams.';
+      _notify();
+      return;
+    }
+    chargeBusy = true;
+    saleError = null;
+    _notify();
+    final ticketItems = [...cart];
+    final ticketNotes = orderNotes.trim();
+    final ticketPlace = [zone.name, table.name].where((value) => value.trim().isNotEmpty).join(' · ');
+    final ticketGuest = [guestName, guestPhone].where((value) => value.isNotEmpty).join(' · ');
+    try {
+      final placed = await api.placeTableOrder(
+        TableOrderDraft(
+          id: _id(),
+          orderNumber: await api.nextOrderNumber(_clock()),
+          zoneId: zone.id,
+          tableId: table.id,
+          notes: orderNotes.trim(),
+          customerName: guestName,
+          customerPhone: guestPhone,
+          employeeId: employeeId,
+          lines: [
+            for (final line in cart)
+              TableOrderLine(
+                id: _id(),
+                menuItemId: line.productId,
+                categoryId: line.categoryId,
+                name: line.name,
+                quantity: line.soldBy == SoldBy.weight ? line.grams / 1000 : line.pieces,
+                unitPrice: line.sellingPrice,
+              ),
+          ],
+        ),
+      );
+      cart = [];
+      orderNotes = '';
+      customerName = '';
+      customerPhone = '';
+      tenderedText = '';
+      cardReference = '';
+      cartRevision += 1;
+      openTableIds = {...openTableIds, table.id};
+      final problem = await _printKitchenTicket(
+        number: placed.number,
+        place: ticketPlace,
+        customer: ticketGuest,
+        items: ticketItems,
+        notes: ticketNotes,
+        added: placed.addedToOpenOrder,
+      );
+      final saved = placed.addedToOpenOrder ? 'Added to ${placed.number}.' : 'Order ${placed.number} sent.';
+      toast = problem == null ? saved : '$saved $problem';
+      unawaited(refreshOrders());
+    } on SaleException catch (error) {
+      saleError = error.message;
+    } catch (_) {
+      saleError = 'The order was not saved. Try again.';
+    } finally {
+      chargeBusy = false;
+      _notify();
+    }
   }
 
   bool addProduct(Product product) {
@@ -445,8 +744,10 @@ class PosController extends ChangeNotifier {
     if (cartLocked) return;
     cart = [];
     customerName = '';
+    customerPhone = '';
     tenderedText = '';
     cardReference = '';
+    orderNotes = '';
     saleError = null;
     cartRevision += 1;
     _notify();
@@ -474,7 +775,7 @@ class PosController extends ChangeNotifier {
   Future<void> charge() async {
     if (chargeBusy || completed != null) return;
     if (cart.isEmpty) {
-      saleError = 'Add a product first.';
+      saleError = 'Add a menu item first.';
       _notify();
       return;
     }
@@ -520,6 +821,7 @@ class PosController extends ChangeNotifier {
           method: paymentMethodValue(payMethod),
           reference: payMethod == PayMethod.card ? cardReference.trim() : '',
           paidAmount: priced.due,
+          notes: orderNotes.trim(),
           lines: [
             for (var i = 0; i < cart.length; i++)
               SaleLineDraft(
@@ -548,6 +850,7 @@ class PosController extends ChangeNotifier {
         vat: priced.vat,
         due: priced.due,
         presentation: priced.presentation,
+        notes: orderNotes.trim(),
       );
       poster.reset();
       await _afterCharge(completed!);
@@ -574,7 +877,7 @@ class PosController extends ChangeNotifier {
     );
     if (bytes.isEmpty) return;
     try {
-      await printer.send(settings, bytes);
+      await _sendReceipt(bytes);
       printerConnected = true;
     } catch (_) {
       printerConnected = false;
@@ -643,9 +946,10 @@ class PosController extends ChangeNotifier {
         change: null,
         reference: sale.reference,
         footer: settings.footer,
+        notes: sale.notes,
         columns: settings.paper.columns,
       );
-      await printer.send(settings, built.bytes);
+      await _sendReceipt(built.bytes);
       printerConnected = true;
       toast = 'Receipt ${sale.number} sent.';
     } catch (_) {
@@ -668,7 +972,7 @@ class PosController extends ChangeNotifier {
     printerBusy = true;
     _notify();
     try {
-      await printer.send(settings, drawerPulse(settings.drawerPin));
+      await _sendReceipt(drawerPulse(settings.drawerPin));
       printerConnected = true;
       if (announce) toast = 'Drawer pulse sent.';
     } catch (_) {
@@ -680,22 +984,144 @@ class PosController extends ChangeNotifier {
     }
   }
 
-  Future<void> testPrint() async {
+  Future<String?> _printKitchenTicket({
+    required String number,
+    required String place,
+    required String customer,
+    required List<CartLine> items,
+    required String notes,
+    required bool added,
+  }) async {
+    final built = buildKitchenTicket(
+      number: number,
+      when: _clock(),
+      place: place,
+      customer: customer,
+      items: items,
+      notes: notes,
+      added: added,
+      columns: settings.paper.columns,
+    );
+    return _sendTo(PrinterRole.kitchen, built.bytes);
+  }
+
+  Future<void> printCompiledBill({
+    required List<ServiceOrder> orders,
+    required CartQuote quote,
+    required List<ReceiptLineView> lines,
+    required PayMethod method,
+    required double? tendered,
+    required double? change,
+    required String reference,
+  }) async {
+    if (printerBusy || orders.isEmpty) return;
+    printerBusy = true;
+    _notify();
+    final details = <String>[
+      for (final order in orders) ...[
+        order.number,
+        if (order.zoneName.isNotEmpty) 'zone: ${order.zoneName}',
+        if (order.tableName.isNotEmpty) 'table no: ${order.tableName}',
+        if (order.customerName.isNotEmpty) 'name: ${order.customerName}',
+        if (order.customerPhone.isNotEmpty) 'mobile: ${order.customerPhone}',
+      ],
+    ];
+    try {
+      final built = buildBillReceipt(
+        company: company,
+        when: _clock(),
+        lines: lines,
+        details: details,
+        presentation: quote.presentation,
+        net: quote.net,
+        vat: quote.vat,
+        total: quote.due,
+        paymentLabel: method == PayMethod.card ? 'Card' : 'Cash',
+        tendered: tendered,
+        change: change,
+        reference: reference,
+        footer: settings.footer,
+        columns: settings.paper.columns,
+      );
+      final problem = await _sendTo(PrinterRole.counter, built.bytes);
+      toast = problem ?? 'Bill sent to the Counter printer.';
+    } catch (_) {
+      toast = 'The bill did not print.';
+    } finally {
+      printerBusy = false;
+      _notify();
+    }
+  }
+
+  Future<void> testPrint([PrinterRole role = PrinterRole.counter]) async {
     if (printerBusy) return;
     printerBusy = true;
     _notify();
     try {
-      final built = buildTestReceipt(company: company, footer: settings.footer, columns: settings.paper.columns);
-      await printer.send(settings, built.bytes);
-      printerConnected = true;
-      toast = 'Test receipt sent.';
+      final built = role == PrinterRole.kitchen ? _kitchenTest() : _billTest();
+      final problem = await _sendTo(role, built.bytes);
+      toast = problem ?? '${role == PrinterRole.kitchen ? 'Kitchen' : 'Bill'} test sent to the ${role.label} printer.';
     } catch (_) {
-      printerConnected = false;
       toast = 'The test receipt did not print.';
     } finally {
       printerBusy = false;
       _notify();
     }
+  }
+
+  BuiltReceipt _kitchenTest() {
+    return buildKitchenTicket(
+      number: 'ORD-TEST',
+      when: _clock(),
+      place: 'Terrace · 4',
+      customer: '',
+      items: const [
+        CartLine(productId: 'sample-1', name: 'Sample dish', sellingPrice: 80, soldBy: SoldBy.piece, pieces: 1),
+        CartLine(productId: 'sample-2', name: 'Second dish', sellingPrice: 120, soldBy: SoldBy.piece, pieces: 2),
+      ],
+      notes: 'No chilli',
+      added: false,
+      columns: settings.paper.columns,
+      title: 'KITCHEN TEST',
+    );
+  }
+
+  BuiltReceipt _billTest() {
+    const cart = [
+      CartLine(productId: 'sample-1', name: 'Sample dish', sellingPrice: 80, soldBy: SoldBy.piece, pieces: 1),
+      CartLine(productId: 'sample-2', name: 'Second dish', sellingPrice: 120, soldBy: SoldBy.piece, pieces: 2),
+    ];
+    final quote = quoteCart(cart, company);
+    final tendered = 500.0;
+    return buildBillReceipt(
+      company: company,
+      when: _clock(),
+      lines: receiptLinesForSale(cart: cart, prices: quote.lines),
+      details: const ['zone: Terrace', 'table no: 4', 'name: Sample'],
+      presentation: quote.presentation,
+      net: quote.net,
+      vat: quote.vat,
+      total: quote.due,
+      paymentLabel: 'Cash',
+      tendered: tendered,
+      change: roundMoney(tendered - quote.due),
+      reference: '',
+      footer: settings.footer,
+      columns: settings.paper.columns,
+      heading: 'BILL TEST',
+    );
+  }
+
+  Future<void> saveTillPrinter(TillPrinter printer) async {
+    settings = settings.withPrinter(printer);
+    await settingsStore.save(settings);
+    await refreshPrinter();
+  }
+
+  Future<void> removeTillPrinter(PrinterRole role) async {
+    settings = settings.withoutPrinter(role);
+    await settingsStore.save(settings);
+    await refreshPrinter();
   }
 
   List<int> _bytesForCompleted(CompletedSale sale) {
@@ -712,6 +1138,7 @@ class PosController extends ChangeNotifier {
       tendered: sale.tendered,
       change: sale.change,
       reference: sale.reference,
+      notes: sale.notes,
       footer: settings.footer,
       columns: settings.paper.columns,
     );

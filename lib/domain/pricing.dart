@@ -15,21 +15,37 @@ class CompanyInfo {
     required this.vatRegistered,
     required this.vatPricing,
     required this.vatNumber,
+    this.legalName = '',
+    this.email = '',
+    this.website = '',
+    this.tan = '',
     this.brn = '',
+    this.logoSource = '',
     this.logoBytes = const [],
   });
 
   final String name;
+  final String legalName;
   final String address;
   final String city;
   final String phone;
+  final String email;
+  final String website;
   final bool vatRegistered;
   final VatPricing vatPricing;
   final String vatNumber;
   final String brn;
+  final String tan;
+  final String logoSource;
   final List<int> logoBytes;
 
-  String get displayName => name.trim().isEmpty ? 'Lokal360 POS' : name.trim();
+  String get displayName {
+    final trading = name.trim();
+    if (trading.isNotEmpty) return trading;
+    final legal = legalName.trim();
+    if (legal.isNotEmpty) return legal;
+    return 'Lokal360 POS';
+  }
 
   String get addressLine {
     return [address, city].map((part) => part.trim()).where((part) => part.isNotEmpty).join(', ');
@@ -51,13 +67,18 @@ class CompanyInfo {
   CompanyInfo withLogo(List<int> bytes) {
     return CompanyInfo(
       name: name,
+      legalName: legalName,
       address: address,
       city: city,
       phone: phone,
+      email: email,
+      website: website,
       vatRegistered: vatRegistered,
       vatPricing: vatPricing,
       vatNumber: vatNumber,
       brn: brn,
+      tan: tan,
+      logoSource: logoSource,
       logoBytes: bytes,
     );
   }
@@ -81,6 +102,11 @@ class Product {
     required this.soldBy,
     required this.barcode,
     this.buyingPrice = 0,
+    this.description = '',
+    this.alternateName = '',
+    this.categoryId = '',
+    this.categoryName = '',
+    this.categoryOrder = 0,
   });
 
   final String id;
@@ -89,6 +115,19 @@ class Product {
   final double buyingPrice;
   final SoldBy soldBy;
   final String barcode;
+  final String description;
+  final String alternateName;
+  final String categoryId;
+  final String categoryName;
+  final int categoryOrder;
+
+  bool matchesQuery(String query) {
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return true;
+    return name.toLowerCase().contains(needle) ||
+        alternateName.toLowerCase().contains(needle) ||
+        description.toLowerCase().contains(needle);
+  }
 }
 
 class CartLine {
@@ -99,6 +138,7 @@ class CartLine {
     required this.soldBy,
     this.pieces = 1,
     this.grams = 0,
+    this.categoryId = '',
   });
 
   final String productId;
@@ -107,6 +147,7 @@ class CartLine {
   final SoldBy soldBy;
   final double pieces;
   final double grams;
+  final String categoryId;
 
   factory CartLine.fromProduct(Product product, {double pieces = 1, double grams = 0}) {
     return CartLine(
@@ -116,6 +157,7 @@ class CartLine {
       soldBy: product.soldBy,
       pieces: pieces,
       grams: grams,
+      categoryId: product.categoryId,
     );
   }
 
@@ -127,6 +169,7 @@ class CartLine {
       soldBy: soldBy,
       pieces: pieces ?? this.pieces,
       grams: grams ?? this.grams,
+      categoryId: categoryId,
     );
   }
 }

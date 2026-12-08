@@ -36,7 +36,7 @@ class TodaySalesScreen extends StatelessWidget {
                         children: [
                           Padding(
                             padding: const EdgeInsets.all(16),
-                            child: Text('No POS sales yet.', style: TextStyle(color: colors.muted)),
+                            child: Text('No orders yet.', style: TextStyle(color: colors.muted)),
                           ),
                         ],
                       )
@@ -61,7 +61,14 @@ class TodaySalesScreen extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       title: Text(sale.number, style: TextStyle(fontWeight: FontWeight.w700, color: voided ? colors.muted : colors.text)),
       subtitle: Text(
-        '${_when(sale.createdAt)} · ${sale.customerName.isEmpty ? 'Cash sale' : sale.customerName} · $method',
+        [
+          _when(sale.createdAt),
+          sale.customerName.isEmpty ? 'Cash sale' : sale.customerName,
+          method,
+          if (sale.notes.isNotEmpty) sale.notes,
+        ].join(' · '),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(color: colors.muted),
       ),
       trailing: Row(

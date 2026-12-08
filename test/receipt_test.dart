@@ -50,8 +50,9 @@ void main() {
       columns: 24,
     );
     expect(narrow.lines.every((line) => line.length <= 24), isTrue);
-    expect(narrow.lines.any((line) => line.contains('x 450 g') && line.contains('Rs 126.00')), isTrue);
     final slip = narrow.lines.join('\n');
+    expect(slip, contains('450 g X'));
+    expect(slip, contains('Rs 126.00'));
     expect(slip.indexOf('BR C07012345'), greaterThanOrEqualTo(0));
     expect(slip.indexOf('BR C07012345'), lessThan(slip.indexOf('INV-12')));
     expect(slip, contains('INV-12'));
@@ -78,6 +79,119 @@ void main() {
     expect(text, isNot(contains('VAT20345678')));
     expect(text, isNot(contains('VAT 15%')));
     expect(_hasPulse(printed.bytes), isFalse);
+  });
+
+  test('a bill prints the legal name and quantity first, without the trading name or email', () {
+    const company = CompanyInfo(
+      name: 'Cold Store',
+      legalName: 'Cold Store Ltd',
+      address: 'Royal Road',
+      city: 'Port Louis',
+      phone: '212 0000',
+      email: 'shop@cold.test',
+      website: 'cold.test',
+      vatRegistered: true,
+      vatPricing: VatPricing.inclusive,
+      vatNumber: 'VAT20345678',
+    );
+    final bill = buildBillReceipt(
+      company: company,
+      when: DateTime(2026, 12, 8, 20, 0),
+      lines: const [
+        ReceiptLineView(name: 'Dholl puri', soldBy: SoldBy.piece, quantity: 2, unitPrice: 80, amount: 160),
+      ],
+      details: const ['Terrace · 4'],
+      presentation: VatPresentation.inclusive,
+      net: 139.13,
+      vat: 20.87,
+      total: 160,
+      paymentLabel: 'Cash',
+      tendered: 200,
+      change: 40,
+      reference: '',
+      footer: '',
+      columns: 32,
+    );
+    final text = bill.lines.join('\n');
+    expect(text, contains('BILL'));
+    expect(text, contains('Cold Store Ltd'));
+    expect(text, contains('2 X Dholl puri'));
+    expect(text, isNot(contains('cold.test')));
+    expect(text, isNot(contains('shop@cold.test')));
+    expect(text, isNot(contains('\nCold Store\n')));
+
+    final billTest = buildBillReceipt(
+      company: company,
+      when: DateTime(2026, 12, 8, 20, 0),
+      lines: const [
+        ReceiptLineView(name: 'Sample dish', soldBy: SoldBy.piece, quantity: 1, unitPrice: 80, amount: 80),
+        ReceiptLineView(name: 'Second dish', soldBy: SoldBy.piece, quantity: 2, unitPrice: 120, amount: 240),
+      ],
+      details: const ['Terrace · 4'],
+      presentation: VatPresentation.inclusive,
+      net: 278.26,
+      vat: 41.74,
+      total: 320,
+      paymentLabel: 'Cash',
+      tendered: 500,
+      change: 180,
+      reference: '',
+      footer: '',
+      columns: 32,
+      heading: 'BILL TEST',
+    );
+    final billText = billTest.lines.join('\n');
+    expect(billText, contains('BILL TEST'));
+    expect(billText, contains('1 X Sample dish'));
+    expect(billText, contains('2 X Second dish'));
+    expect(billText, contains('Rs'));
+    expect(billText, isNot(contains('KITCHEN')));
+  });
+
+  test('a kitchen ticket lists the dishes and notes without prices', () {
+    final ticket = buildKitchenTicket(
+      number: 'ORD-20261208-3',
+      when: DateTime(2026, 12, 8, 19, 5),
+      place: 'Terrace · 4',
+      customer: 'Asha',
+      items: const [
+        CartLine(productId: 'dish', name: 'Dholl puri', sellingPrice: 80, soldBy: SoldBy.piece, pieces: 2),
+      ],
+      notes: 'No chilli',
+      added: false,
+      columns: 32,
+    );
+    final text = ticket.lines.join('\n');
+    expect(text, contains('KITCHEN'));
+    expect(text, isNot(contains('KITCHEN TEST')));
+    expect(text, contains('ORD-20261208-3'));
+    expect(text, contains('Terrace · 4'));
+    expect(text, contains('2 X Dholl puri'));
+    expect(text, contains('NOTES'));
+    expect(text, contains('No chilli'));
+    expect(text, isNot(contains('Rs')));
+    expect(ticket.bytes.sublist(ticket.bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
+
+    final kitchenTest = buildKitchenTicket(
+      number: 'ORD-TEST',
+      when: DateTime(2026, 12, 8, 19, 5),
+      place: 'Terrace · 4',
+      customer: '',
+      items: const [
+        CartLine(productId: 'sample-1', name: 'Sample dish', sellingPrice: 80, soldBy: SoldBy.piece),
+        CartLine(productId: 'sample-2', name: 'Second dish', sellingPrice: 120, soldBy: SoldBy.piece, pieces: 2),
+      ],
+      notes: 'No chilli',
+      added: false,
+      columns: 32,
+      title: 'KITCHEN TEST',
+    );
+    final kitchenText = kitchenTest.lines.join('\n');
+    expect(kitchenText, contains('KITCHEN TEST'));
+    expect(kitchenText, contains('1 X Sample dish'));
+    expect(kitchenText, contains('2 X Second dish'));
+    expect(kitchenText, isNot(contains('Rs')));
+    expect(kitchenText, isNot(contains('BILL')));
   });
 
   test('a receipt without an INV- number is refused', () {

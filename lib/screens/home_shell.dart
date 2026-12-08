@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../state/pos_controller.dart';
 import '../theme/pos_theme.dart';
+import 'bill_screen.dart';
 import 'dashboard_screen.dart';
-import 'products_screen.dart';
+import 'orders_screen.dart';
 import 'sales_screen.dart';
 import 'settings_screen.dart';
-import 'today_sales_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.controller});
@@ -18,7 +18,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const _titles = ['Dashboard', 'POS', 'Today', 'Products', 'Settings'];
+  static const _titles = ['Dashboard', 'New order', 'Orders', 'Compile bill', 'Settings'];
 
   @override
   void initState() {
@@ -47,15 +47,16 @@ class _HomeShellState extends State<HomeShell> {
     final colors = colorsOf(context);
     final size = MediaQuery.sizeOf(context);
     final wide = size.width >= 700;
-    final index = controller.navIndex;
     final pages = [
       DashboardScreen(controller: controller),
       SalesScreen(controller: controller),
-      TodaySalesScreen(controller: controller),
-      ProductsScreen(controller: controller),
+      OrdersScreen(controller: controller),
+      BillScreen(controller: controller),
       SettingsScreen(controller: controller),
     ];
+    final index = controller.navIndex.clamp(0, pages.length - 1);
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Row(
           children: [
@@ -78,9 +79,9 @@ class _HomeShellState extends State<HomeShell> {
               onDestinationSelected: controller.setNav,
               destinations: const [
                 NavigationDestination(icon: Icon(Icons.space_dashboard_outlined), selectedIcon: Icon(Icons.space_dashboard), label: 'Dashboard'),
-                NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'POS'),
-                NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Today'),
-                NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Products'),
+                NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'New order'),
+                NavigationDestination(icon: Icon(Icons.list_alt_outlined), selectedIcon: Icon(Icons.list_alt), label: 'Orders'),
+                NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Compile bill'),
                 NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
               ],
             ),
@@ -90,9 +91,9 @@ class _HomeShellState extends State<HomeShell> {
   Widget _rail(int index, PosColors colors) {
     const items = [
       (Icons.space_dashboard_outlined, Icons.space_dashboard, 'Dashboard'),
-      (Icons.point_of_sale_outlined, Icons.point_of_sale, 'POS'),
-      (Icons.receipt_long_outlined, Icons.receipt_long, 'Today'),
-      (Icons.inventory_2_outlined, Icons.inventory_2, 'Products'),
+      (Icons.point_of_sale_outlined, Icons.point_of_sale, 'New order'),
+      (Icons.list_alt_outlined, Icons.list_alt, 'Orders'),
+      (Icons.receipt_long_outlined, Icons.receipt_long, 'Compile bill'),
       (Icons.settings_outlined, Icons.settings, 'Settings'),
     ];
     return DecoratedBox(
@@ -157,9 +158,10 @@ class _HomeShellState extends State<HomeShell> {
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600, height: 1.1),
                 ),
               ],
             ),

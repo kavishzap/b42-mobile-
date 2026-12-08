@@ -13,7 +13,7 @@ List<int> logoRaster(String raw) {
 List<int> logoRasterBytes(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
   if (decoded == null) return const [];
-  final small = img.grayscale(img.copyResize(decoded, width: 256));
+  final small = img.grayscale(img.copyResize(decoded, width: 144));
   return _raster(small);
 }
 
